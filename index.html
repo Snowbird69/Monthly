@@ -87,6 +87,8 @@ nav .addtab{opacity:.9;font-weight:700}
 #del,#del2{color:var(--org);background:none;border:1px solid var(--org)}
 .p{display:flex;flex-direction:column}.p dl{margin-bottom:12px}
 .nm{background:none;padding:0;font-weight:700;font-size:inherit;text-align:left;overflow-wrap:anywhere;min-height:36px}.nm span{font-size:15px;color:var(--mute);font-weight:400}
+.stb{background:var(--bg);border:1px solid var(--line);padding:0 10px;font-weight:600;font-size:16px;font-variant-numeric:tabular-nums;letter-spacing:0;line-height:1.2;text-align:left;display:flex;align-items:center;justify-content:space-between;gap:2px 8px;flex-wrap:wrap}.stb .lbl{white-space:nowrap}@media(max-width:600px){.stb{width:100%;padding:6px 10px}}
+.sh{font-size:17px;margin:16px 0 2px}#s-list label.i{padding-left:4px}
 .drop{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--bg);border:1px solid var(--line);font-weight:600;font-size:15px;text-align:left;line-height:1.2}
 .drop[aria-expanded=true]{background:var(--org);color:#10223a;border-color:var(--org)}
 .p .drop{margin-top:auto}
@@ -201,6 +203,13 @@ nav button[data-t]{-webkit-user-select:none;user-select:none;-webkit-touch-callo
   <h2 id="c-t"></h2><div id="c-b"></div>
   <div class="btns"><button type="button" id="cancel3">Cancel</button><button class="go" id="c-go"></button></div>
 </form></div>
+<div id="dlg4" class="dlgx"><form id="f4">
+  <h2 id="s-t"></h2>
+  <div class="g"><label class="w">In the debit account<input id="s-amt" type="number" step="0.01" inputmode="decimal"></label><div class="w lbl" id="s-help"></div></div>
+  <div id="s-inc"><h3 class="sh">Already included</h3><p class="lbl" id="s-cap" style="margin:0 0 4px"></p><div class="inc" id="s-list"></div></div>
+  <div class="box2" id="s-prev" aria-live="polite" style="margin-top:14px"></div>
+  <div class="btns"><button type="button" id="cancel4">Cancel</button><button class="go">Save</button></div>
+</form></div>
 <script id="seed" type="application/json">{"v":3,"items":[],"months":{},"tabs":[],"names":{}}</script>
 <script>
 {
@@ -227,14 +236,16 @@ const note=t=>{$('note').style.display=t?'block':'none';$('note').textContent=t|
 
 const isT=x=>/^[12]>[12]$/.test(x.who||'');
 const billOf=x=>isT(x)&&x.payBy?(x.bill==null||x.bill===''?+x.out||0:+x.bill||0):0;
-const delta=(x,p)=>{const i=+x.inn||0,o=+x.out||0,w=x.who||'';
+const share=(x,p)=>{const i=+x.inn||0,o=+x.out||0,w=x.who||'';
   if(w===p)return i-o;if(w==='Split')return (i-o)/2;
   if(isT(x))return (w[2]===p?o:-o)-(x.payBy===p?billOf(x):0);return 0};
+// got[p]: this item is already inside the starting amount typed in for p, so it isn't added again
+const delta=(x,p)=>x.got?.[p]?0:share(x,p);
 const involves=(x,p)=>x.who===p||x.who==='Split'||isT(x);
 // rows from other tabs: the tab's switch decides, unless a single row was switched by itself
 const isInc=(t,r)=>r.inc??!!t.inc;
 const allItems=d=>[...d.items,...d.tabs.flatMap(t=>t.rows.filter(r=>r.date&&isInc(t,r)).map(r=>({id:'t:'+r.id,m:r.date.slice(0,7),date:r.date,item:r.label,who:r.who||'',inn:0,out:+r.amt||0,
-  status:r.done?'Paid':'To pay',notes:'From '+(t.name||'Untitled'),ord:Infinity,ext:{t,r}})))];
+  status:r.done?'Paid':'To pay',notes:'From '+(t.name||'Untitled'),ord:Infinity,got:r.got,ext:{t,r}})))];
 // what person p has going into month m: every earlier month added up, restarting wherever a balance was typed in
 const dataMonths=(d,all)=>[...new Set([...all.map(x=>x.m),...Object.keys(d.months).filter(m=>P.some(p=>d.months[m]['man'+p]))])].filter(Boolean).sort();
 function carry(m,p,d){let b=0;const all=allItems(d);
@@ -287,25 +298,47 @@ $('f-status').innerHTML=ST.map(s=>`<option>${esc(s)}</option>`).join('');
 const rowsFor=m=>allItems(D).filter(x=>x.m===m).sort((a,b)=>{const A=a.date||'9999',B=b.date||'9999',p=a.ord||0,q=b.ord||0;return A<B?-1:A>B?1:p<q?-1:p>q?1:0});
 function summary(m){
   const rows=rowsFor(m),out={};
-  for(const p of P){const start=startOf(m,p);let inc=0,bill=0,tr=0,run=start,low=rows.length?Infinity:start;
+  for(const p of P){const start=startOf(m,p);let inc=0,bill=0,tr=0,had=0,run=start,low=rows.length?Infinity:start;
     for(const x of rows){const i=+x.inn||0,o=+x.out||0,w=x.who||'';
+      if(x.got?.[p]){had+=share(x,p);continue}
       if(w===p){inc+=i;bill+=o}else if(w==='Split'){inc+=i/2;bill+=o/2}else if(isT(x)){tr+=w[2]===p?o:-o;if(x.payBy===p)bill+=billOf(x)}
       run+=delta(x,p);if(run<low)low=run}
-    out[p]={start,inc,bill,tr,left:start+inc-bill+tr,low}}
+    out[p]={start,inc,bill,tr,had,left:start+inc-bill+tr,low}}
   out.unas=rows.filter(x=>!x.who).reduce((s,x)=>s+(+x.out||0),0);
   return out}
 
-function setStart(p,v){const mo=D.months[S.m]||(D.months[S.m]={});
-  if(v==null)delete mo['man'+p];else{mo['man'+p]=true;mo['start'+p]=r2(v)}save();render()}
+// starting amount: type what's in the debit account, then tick what that amount already includes
+let stP=null;
+const stItems=()=>rowsFor(S.m).filter(x=>share(x,stP)).sort((a,b)=>(share(b,stP)>0)-(share(a,stP)>0));
+const flag=(x,p,on)=>{const o=x.ext?x.ext.r:x;if(on)o.got={...o.got,[p]:true};else if(o.got){delete o.got[p];if(!Object.keys(o.got).length)delete o.got}};
+function openStart(p){stP=p;const mo=D.months[S.m]||{},man=mo['man'+p],its=stItems(),bn=mName(addM(S.m,-1)).split(' ')[0],hb=hasBefore(S.m);
+  $('s-t').textContent=`${nm(p)}'s starting amount`;$('s-amt').value=man?startOf(S.m,p):'';$('s-amt').placeholder=hb?carry(S.m,p,D).toFixed(2):'0.00';
+  $('s-help').textContent=hb?`Leave empty to use what's left from ${dataMonths(D,allItems(D)).filter(k=>k<S.m).pop()===addM(S.m,-1)?bn:'the month before'} (${money(carry(S.m,p,D))}).`:'';
+  // first time: suggest what's already marked as received or paid
+  $('s-list').innerHTML=its.map((x,i)=>{const v=share(x,p),on=man?x.got?.[p]:['Received','Paid'].includes(x.status);
+    return `<label class="i"><input type="checkbox" data-i="${i}" ${on?'checked':''}><span>${esc(x.item)}<span class="sub">${esc(dShow(x.date))} · ${esc(x.status)}</span></span><b>${v>0?'+':''}${money(v)}</b></label>`}).join('');
+  $('s-inc').hidden=!its.length;stPrev();$('dlg4').classList.add('on');setTimeout(()=>$('s-amt').focus(),30)}
+function stPrev(){const v=$('s-amt').value.trim(),its=stItems(),c=[...$('s-list').querySelectorAll('input')],typed=v!=='';
+  c.forEach(b=>b.disabled=!typed);$('s-list').style.opacity=typed?1:.5;
+  $('s-cap').textContent=typed?'Tick everything this amount already includes, so it isn\'t counted twice.':'Type an amount first, then tick what it already includes.';
+  const st=typed?parseFloat(v)||0:carry(S.m,stP,D),rest=its.reduce((t,x,i)=>t+(typed&&c[i].checked?0:share(x,stP)),0);
+  $('s-prev').innerHTML=`Start ${money(st)}<br>Everything else this month: ${rest>0?'+':''}${money(r2(rest))}<br><b>Left over at end of month: ${money(r2(st+rest))}</b>`}
+const close4=()=>{$('dlg4').classList.remove('on');stP=null};
+$('s-amt').oninput=$('s-list').onchange=stPrev;
+$('cancel4').onclick=close4;$('dlg4').onclick=e=>{if(e.target===$('dlg4'))close4()};
+$('f4').onsubmit=e=>{e.preventDefault();const v=$('s-amt').value.trim(),c=[...$('s-list').querySelectorAll('input')],mo=D.months[S.m]||(D.months[S.m]={});
+  stItems().forEach((x,i)=>flag(x,stP,v!==''&&c[i].checked));
+  if(v==='')delete mo['man'+stP];else{mo['man'+stP]=true;mo['start'+stP]=r2(parseFloat(v)||0)}
+  save();close4();render()};
 function setView(v){S.view=S.view===v?'':v;try{localStorage.setItem(KEY+'-view',S.view)}catch(e){}render()}
 const dropBtn=(v,label)=>`<button class="drop" data-view="${v}" aria-expanded="${S.view===v}"><span>${label}</span><span aria-hidden="true">${S.view===v?'▴':'▾'}</span></button>`;
 function renderSum(){
   const s=summary(S.m),rows=rowsFor(S.m);
-  $('sum').innerHTML=P.map(p=>{const v=s[p];return `<div class="p"><h2><button class="nm" data-nm="${p}" aria-label="Change names, ${esc(nm(p))}">${esc(nm(p))} <span aria-hidden="true">✎</span></button><label class="lbl">Start <input id="st-${p}" type="number" step="0.01" inputmode="decimal" aria-label="${esc(nm(p))} starting balance"></label></h2>
+  $('sum').innerHTML=P.map(p=>{const v=s[p];return `<div class="p"><h2><button class="nm" data-nm="${p}" aria-label="Change names, ${esc(nm(p))}">${esc(nm(p))} <span aria-hidden="true">✎</span></button><button class="stb" id="st-${p}" data-st="${p}" aria-label="Change ${esc(nm(p))}'s starting amount, now ${money(v.start)}"><span class="lbl">Start <span aria-hidden="true">✎</span></span><span>${money(v.start)}</span></button></h2>
     <div class="big ${v.left<0?'neg':''}">${money(v.left)}</div><div class="lbl">left over at end of month</div>
-    <dl><dt>Income</dt><dd>${money(v.inc)}</dd><dt>Bills</dt><dd>-${money(Math.abs(v.bill))}</dd><dt>Transfers</dt><dd>${v.tr>0?'+':''}${money(v.tr)}</dd><dt>Lowest point</dt><dd class="${v.low<0?'neg':''}">${money(v.low)}</dd></dl>
+    <dl><dt>Income</dt><dd>${money(v.inc)}</dd><dt>Bills</dt><dd>-${money(Math.abs(v.bill))}</dd><dt>Transfers</dt><dd>${v.tr>0?'+':''}${money(v.tr)}</dd>${v.had?`<dt>Already in start</dt><dd>${money(v.had)}</dd>`:''}<dt>Lowest point</dt><dd class="${v.low<0?'neg':''}">${money(v.low)}</dd></dl>
     ${dropBtn(p,`Transactions (${rows.filter(x=>involves(x,p)).length})`)}</div>`}).join('');
-  for(const p of P){const e=$('st-'+p);e.value=r2(s[p].start);e.onchange=()=>{const v=e.value.trim();if(v===''&&hasBefore(S.m))setStart(p,null);else setStart(p,parseFloat(v)||0)}}
+  $('sum').querySelectorAll('.stb').forEach(b=>b.onclick=()=>openStart(b.dataset.st));
   $('sum').querySelectorAll('.nm').forEach(b=>b.onclick=()=>openNames(b.dataset.nm));
   $('views').innerHTML=dropBtn('all',`Everyone (${rows.length})`)+(D.tabs.length?dropBtn('inc','Add from other tabs'):'');
   $('v-month').querySelectorAll('.drop').forEach(b=>b.onclick=()=>{const v=b.dataset.view;setView(v);$('v-month').querySelector(`.drop[data-view="${v}"]`)?.focus({preventScroll:true})});
@@ -318,12 +351,13 @@ function renderList(){
   const bals=()=>show.map(p=>`<span class="${run[p]<0?'neg':''}">${me?'Balance':esc(nm(p))} ${money(run[p])}</span>`).join(' · ');
   const body=rows.map(x=>{
     const T=isT(x),pays=T&&x.payBy,i=T?0:+x.inn||0,o=pays?billOf(x):+x.out||0;let steps='';
-    if(pays){const[f,,t]=x.who,a=+x.out||0;run[f]-=a;run[t]+=a;
-      steps=`<ol class="steps"><li><span>1. ${esc(nm(f))} sends ${esc(nm(t))} ${money(a)}</span><span>${bals()}</span></li>`;run[x.payBy]-=o;
+    if(pays){const[f,,t]=x.who,a=+x.out||0;if(!x.got?.[f])run[f]-=a;if(!x.got?.[t])run[t]+=a;
+      steps=`<ol class="steps"><li><span>1. ${esc(nm(f))} sends ${esc(nm(t))} ${money(a)}</span><span>${bals()}</span></li>`;if(!x.got?.[x.payBy])run[x.payBy]-=o;
       steps+=`<li><span>2. ${esc(nm(x.payBy))} pays ${esc(x.item)} ${money(o)}</span><span>${bals()}</span></li></ol>`}
     else for(const p of P)run[p]+=delta(x,p);
-    const n=me?r2(delta(x,me)):i?i:-o,amt=n>0?'+'+money(n):n<0?money(n):'—';
-    const sub=[me&&x.who==='Split'&&(i||o)?'Half of '+money(i||o):'',x.notes].filter(Boolean).join(' · ');
+    const n=me?r2(share(x,me)):i?i:-o,amt=n>0?'+'+money(n):n<0?money(n):'—';
+    const had=show.filter(p=>x.got?.[p]);
+    const sub=[had.length?(me?'Already in start':`Already in ${had.map(nm).join(' and ')}'s start`):'',me&&x.who==='Split'&&(i||o)?'Half of '+money(i||o):'',x.notes].filter(Boolean).join(' · ');
     const who=pays?`${whoName(x.who)}, ${nm(x.payBy)} pays`:x.who?whoName(x.who):'Who?';
     return `<div class="row ${pays?'ts':''}" data-id="${esc(x.id)}" tabindex="0"><span class="d">${esc(dShow(x.date))}</span>
       <span class="it">${esc(x.item)}${sub?`<small>${esc(sub)}</small>`:''}</span>
@@ -351,11 +385,11 @@ $('list').onchange=e=>{const q=e.target.dataset;
 const close3=()=>$('dlg3').classList.remove('on');
 $('clear').onclick=()=>{const own=D.items.filter(x=>x.m===S.m).length,ext=rowsFor(S.m).length-own,n=mName(S.m);
   $('c-t').textContent=`Clear ${n}?`;$('c-go').textContent='Clear '+n;
-  $('c-b').innerHTML=`<p>This deletes ${own} item${own===1?'':'s'} and any starting balance typed in for ${esc(n)}. Later months that follow it will change too.</p>${ext?`<p>${ext} item${ext===1?'':'s'} from other tabs will stop counting here but stay in their tabs.</p>`:''}`;
+  $('c-b').innerHTML=`<p>This deletes ${own} item${own===1?'':'s'} and any starting amount typed in for ${esc(n)}. Later months that follow it will change too.</p>${ext?`<p>${ext} item${ext===1?'':'s'} from other tabs will stop counting here but stay in their tabs.</p>`:''}`;
   $('dlg3').classList.add('on');setTimeout(()=>$('cancel3').focus(),30)};
 $('cancel3').onclick=close3;$('dlg3').onclick=e=>{if(e.target===$('dlg3'))close3()};
 $('f3').onsubmit=e=>{e.preventDefault();const snap=JSON.stringify(D),n=mName(S.m);
-  rowsFor(S.m).forEach(x=>{if(x.ext)x.ext.r.inc=false});D.items=D.items.filter(x=>x.m!==S.m);delete D.months[S.m];
+  rowsFor(S.m).forEach(x=>{if(x.ext){x.ext.r.inc=false;delete x.ext.r.got}});D.items=D.items.filter(x=>x.m!==S.m);delete D.months[S.m];
   save();close3();render();undo=snap;note(n+' cleared.');const b=document.createElement('button');b.textContent='Undo';
   b.onclick=()=>{D=JSON.parse(undo);undo=null;save();note('');render()};$('note').append(b);scrollTo(0,0)};
 function startMonth(m){
@@ -444,7 +478,7 @@ $('e-move').onclick=e=>{const d=+e.target.dataset.mv;if(!d||!ed2?.t)return;const
 $('tab-edit').onclick=()=>openTabEd(curTab());
 $('cancel2').onclick=close2;$('dlg2').onclick=e=>{if(e.target===$('dlg2'))close2()};
 $('f2').onsubmit=e=>{e.preventDefault();if(!ed2)return;
-  if(ed2.kind==='row'){const x=ed2.x;Object.assign(x,{label:$('e-label').value.trim()||x.label,amt:r2(parseFloat($('e-amt').value)||0),date:$('e-date').value||'',who:$('e-who').value,done:$('e-done').checked});if($('e-inc').checked!==isInc(ed2.t,x))x.inc=$('e-inc').checked}
+  if(ed2.kind==='row'){const x=ed2.x;if((x.date||'').slice(0,7)!==$('e-date').value.slice(0,7)||(x.who||'')!==$('e-who').value)delete x.got;Object.assign(x,{label:$('e-label').value.trim()||x.label,amt:r2(parseFloat($('e-amt').value)||0),date:$('e-date').value||'',who:$('e-who').value,done:$('e-done').checked});if($('e-inc').checked!==isInc(ed2.t,x))x.inc=$('e-inc').checked}
   else if(ed2.kind==='names')for(const q of P)D.names[q]=$('n-'+q).value.trim();
   else{const n=$('e-tab').value.trim();if(!n)return;if(ed2.t)ed2.t.name=n;else{const t={id:uid(),name:n,rows:[]};D.tabs.push(t);S.tab=t.id}}
   save();close2();render()};
@@ -503,13 +537,13 @@ $('f-tbd').onchange=()=>{if($('f-tbd').checked)$('f-date').value=''};
 $('f-date').oninput=()=>{if($('f-date').value)$('f-tbd').checked=false};
 $('cancel').onclick=closeEd;
 $('dlg').onclick=e=>{if(e.target===$('dlg'))closeEd()};
-addEventListener('keydown',e=>{if(e.key!=='Escape')return;if($('dlg').classList.contains('on'))closeEd();if($('dlg2').classList.contains('on'))close2();close3()});
+addEventListener('keydown',e=>{if(e.key!=='Escape')return;if($('dlg').classList.contains('on'))closeEd();if($('dlg2').classList.contains('on'))close2();close3();if(stP)close4()});
 $('f').onsubmit=e=>{e.preventDefault();
   const date=$('f-tbd').checked?'':$('f-date').value;
   const T=$('f-who').value==='T',bv=$('f-bill').value.trim();
   const body={m:date?date.slice(0,7):(editing?.m||S.m),date,item:$('f-item').value.trim(),who:T?trF+'>'+other(trF):$('f-who').value,inn:T?0:r2(parseFloat($('f-in').value)||0),payBy:T?trP:'',bill:T&&trP&&bv!==''?r2(parseFloat(bv)||0):null,out:r2(parseFloat($('f-out').value)||0),
     status:$('f-status').value,notes:$('f-notes').value.trim(),repeat:$('f-repeat').checked,ord:editing?.ord??Date.now()};
-  if(editing)Object.assign(editing,body);else{D.items.push({id:uid(),...body});
+  if(editing){if(editing.m!==body.m||(editing.who||'')!==body.who||(editing.payBy||'')!==body.payBy)delete editing.got;Object.assign(editing,body)}else{D.items.push({id:uid(),...body});
     if(S.view!=='all'&&!(P.includes(S.view)&&involves(body,S.view)))S.view=P.includes(body.who)?body.who:'all'}
   save();closeEd();render()};
 $('del').onclick=()=>{const b=$('del');if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Tap again to delete';return}
